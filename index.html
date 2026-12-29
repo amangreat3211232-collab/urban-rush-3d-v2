@@ -59,6 +59,26 @@
             height: 100%;
             background: linear-gradient(90deg, #ef4444, #f87171);
         }
+        #mission-hud {
+            position: absolute;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(12, 16, 28, 0.88);
+            border: 2px solid #f59e0b;
+            border-radius: 12px;
+            padding: 10px 20px;
+            color: #fef3c7;
+            font-size: 13px;
+            font-weight: 700;
+            text-align: center;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+        }
+        #mission-sub {
+            font-size: 12px;
+            color: #fbbf24;
+            margin-top: 3px;
+        }
         #vehicle-hud {
             position: absolute;
             top: 18px;
@@ -69,6 +89,19 @@
             padding: 10px 16px;
             color: #fef08a;
             font-weight: 700;
+            font-size: 14px;
+            display: none;
+        }
+        #toast {
+            position: absolute;
+            top: 90px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(22, 163, 74, 0.92);
+            color: #fff;
+            padding: 8px 20px;
+            border-radius: 999px;
+            font-weight: 800;
             font-size: 14px;
             display: none;
         }
@@ -115,8 +148,8 @@
             position: absolute;
             bottom: 20px;
             left: 20px;
-            width: 126px;
-            height: 126px;
+            width: 132px;
+            height: 132px;
             border-radius: 50%;
             border: 3px solid #3b82f6;
             background: rgba(10, 14, 22, 0.92);
@@ -149,7 +182,7 @@
             color: #cbd5e1;
             font-size: 16px;
             margin: 0 0 28px;
-            max-width: 460px;
+            max-width: 500px;
         }
         .btn {
             background: linear-gradient(135deg, #2563eb, #1d4ed8);
@@ -177,15 +210,21 @@
             </div>
             <div>
                 <div class="stat-label">Cash</div>
-                <div class="stat-value cash">₹24,500</div>
+                <div class="stat-value cash" id="cash-val">₹24,500</div>
             </div>
         </div>
 
+        <div id="mission-hud">
+            <div id="mission-title">Mission #1: City Parcel Run</div>
+            <div id="mission-sub">Distance: -- m • Reward: ₹5,000</div>
+        </div>
+
+        <div id="toast">Mission Complete! +₹5,000</div>
         <div id="vehicle-hud">Speed: <span id="speed-val">0</span> km/h</div>
         <div id="prompt-box">Press <b>F</b> to Enter / Exit</div>
 
         <div id="minimap-container">
-            <canvas id="minimap-canvas" width="126" height="126"></canvas>
+            <canvas id="minimap-canvas" width="132" height="132"></canvas>
         </div>
 
         <div id="controls-bar">
@@ -199,7 +238,7 @@
 
     <div id="start-screen">
         <h1 id="start-title">URBAN RUSH 3D v2</h1>
-        <p id="start-subtitle">Animated Character • Textured City Buildings • Car & Sports Bike • Open World Driving</p>
+        <p id="start-subtitle">NPC Pedestrians & Traffic • Missions with Beacon • Neon & Streetlights • Car & Sports Bike</p>
         <button class="btn" id="start-btn">START GAME</button>
     </div>
 
@@ -209,13 +248,20 @@
         let player, limbs = {};
         let buildings = [];
         let vehicles = [];
+        let trafficCars = [];
+        let npcs = [];
         let activeVehicle = null;
         let isPlaying = false;
+
+        let cash = 24500;
+        let missionIndex = 1;
+        let missionBeacon, missionRing;
+        let missionTarget = new THREE.Vector3(70, 0, -56);
 
         const keys = {};
         let yaw = 0, pitch = 0.22;
         let velocityY = 0, isGrounded = true;
-        let walkCycle = 0;
+        let walkCycle = 0, toastTimer = 0;
 
         const WORLD_SIZE = 240;
         const minimapCanvas = document.getElementById('minimap-canvas');
@@ -223,27 +269,45 @@
         const promptBox = document.getElementById('prompt-box');
         const vehicleHud = document.getElementById('vehicle-hud');
         const speedVal = document.getElementById('speed-val');
+        const cashVal = document.getElementById('cash-val');
+        const missionTitle = document.getElementById('mission-title');
+        const missionSub = document.getElementById('mission-sub');
+        const toastEl = document.getElementById('toast');
+
+        function createSkyTexture() {
+            const c = document.createElement('canvas');
+            c.width = 32; c.height = 256;
+            const ctx = c.getContext('2d');
+            const g = ctx.createLinearGradient(0, 0, 0, 256);
+            g.addColorStop(0, '#0f172a');
+            g.addColorStop(0.45, '#3b82f6');
+            g.addColorStop(0.8, '#bae6fd');
+            g.addColorStop(1, '#fed7aa');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 32, 256);
+            return new THREE.CanvasTexture(c);
+        }
 
         function createRoadTexture() {
             const c = document.createElement('canvas');
             c.width = 256; c.height = 256;
             const ctx = c.getContext('2d');
-            ctx.fillStyle = '#2b2f36';
+            ctx.fillStyle = '#23272f';
             ctx.fillRect(0, 0, 256, 256);
-            ctx.fillStyle = '#363b44';
-            for (let i = 0; i < 600; i++) {
+            ctx.fillStyle = '#333944';
+            for (let i = 0; i < 650; i++) {
                 ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
             }
             ctx.fillStyle = '#f8fafc';
-            ctx.fillRect(124, 20, 8, 90);
-            ctx.fillRect(124, 150, 8, 90);
+            ctx.fillRect(124, 18, 8, 92);
+            ctx.fillRect(124, 148, 8, 92);
             const tex = new THREE.CanvasTexture(c);
             tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
             tex.repeat.set(1, 20);
             return tex;
         }
 
-        function createBuildingTexture(baseColor, accentColor) {
+        function createBuildingTexture(baseColor, accentColor, neonColor) {
             const c = document.createElement('canvas');
             c.width = 256; c.height = 512;
             const ctx = c.getContext('2d');
@@ -251,17 +315,17 @@
             ctx.fillRect(0, 0, 256, 512);
 
             ctx.fillStyle = accentColor;
-            ctx.fillRect(0, 0, 256, 20);
+            ctx.fillRect(0, 0, 256, 22);
 
             const cols = 4, rows = 8;
             const padX = 18, padY = 16;
             const winW = (256 - padX * (cols + 1)) / cols;
-            const winH = (480 - padY * (rows + 1)) / rows;
+            const winH = (470 - padY * (rows + 1)) / rows;
 
             for (let r = 0; r < rows; r++) {
                 for (let col = 0; col < cols; col++) {
                     const x = padX + col * (winW + padX);
-                    const y = 30 + padY + r * (winH + padY);
+                    const y = 32 + padY + r * (winH + padY);
                     const lit = Math.random() > 0.35;
                     ctx.fillStyle = lit ? '#fde68a' : '#1e293b';
                     ctx.fillRect(x, y, winW, winH);
@@ -270,40 +334,52 @@
                     ctx.strokeRect(x, y, winW, winH);
                 }
             }
-            const tex = new THREE.CanvasTexture(c);
-            return tex;
+
+            if (neonColor) {
+                ctx.fillStyle = neonColor;
+                ctx.fillRect(16, 445, 224, 34);
+                ctx.fillStyle = '#090d16';
+                ctx.font = 'bold 18px sans-serif';
+                ctx.fillText('GROTAL MART', 46, 469);
+            }
+            return new THREE.CanvasTexture(c);
         }
 
         function init() {
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x87ceeb);
-            scene.fog = new THREE.FogExp2(0x93c5fd, 0.0045);
+            scene.background = createSkyTexture();
+            scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0038);
 
-            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 600);
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 700);
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
             renderer.shadowMap.enabled = true;
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
             document.getElementById('canvas-container').appendChild(renderer.domElement);
 
             clock = new THREE.Clock();
 
-            const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
+            const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
             scene.add(hemi);
 
-            const sun = new THREE.DirectionalLight(0xfff7ed, 1.1);
-            sun.position.set(80, 120, 60);
+            const sun = new THREE.DirectionalLight(0xfff7ed, 1.25);
+            sun.position.set(85, 130, 65);
             sun.castShadow = true;
             sun.shadow.mapSize.set(2048, 2048);
-            sun.shadow.camera.left = -120;
-            sun.shadow.camera.right = 120;
-            sun.shadow.camera.top = 120;
-            sun.shadow.camera.bottom = -120;
+            sun.shadow.camera.left = -130;
+            sun.shadow.camera.right = 130;
+            sun.shadow.camera.top = 130;
+            sun.shadow.camera.bottom = -130;
             scene.add(sun);
 
             createWorld();
             createPlayer();
             createVehicles();
+            createNPCs();
+            createTraffic();
+            createMissionBeacon();
 
             window.addEventListener('resize', () => {
                 camera.aspect = window.innerWidth / window.innerHeight;
@@ -342,7 +418,7 @@
         function createWorld() {
             const ground = new THREE.Mesh(
                 new THREE.PlaneGeometry(WORLD_SIZE * 2, WORLD_SIZE * 2),
-                new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.95 })
+                new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.95 })
             );
             ground.rotation.x = -Math.PI / 2;
             ground.receiveShadow = true;
@@ -369,11 +445,11 @@
             scene.add(roadH);
 
             const palettes = [
-                ['#d6d3d1', '#78716c'],
-                ['#e2e8f0', '#475569'],
-                ['#fed7aa', '#c2410c'],
-                ['#bfdbfe', '#1d4ed8'],
-                ['#fef08a', '#a16207']
+                ['#d6d3d1', '#78716c', '#38bdf8'],
+                ['#e2e8f0', '#475569', '#f472b6'],
+                ['#fed7aa', '#c2410c', '#fbbf24'],
+                ['#bfdbfe', '#1d4ed8', '#4ade80'],
+                ['#fef08a', '#a16207', null]
             ];
 
             for (let x = -100; x <= 100; x += 28) {
@@ -383,9 +459,9 @@
                     const d = 12 + Math.random() * 8;
                     const h = 14 + Math.random() * 34;
                     const pal = palettes[Math.floor(Math.random() * palettes.length)];
-                    const tex = createBuildingTexture(pal[0], pal[1]);
+                    const tex = createBuildingTexture(pal[0], pal[1], pal[2]);
 
-                    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65 });
+                    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
                     const roofMat = new THREE.MeshStandardMaterial({ color: pal[1], roughness: 0.8 });
                     const b = new THREE.Mesh(
                         new THREE.BoxGeometry(w, h, d),
@@ -399,14 +475,31 @@
                 }
             }
 
-            // Trees along main roads
-            for (let i = -90; i <= 90; i += 24) {
+            // Streetlights & trees
+            for (let i = -96; i <= 96; i += 24) {
                 if (Math.abs(i) < 16) continue;
-                addTree(12, i);
-                addTree(-12, i);
-                addTree(i, 12);
-                addTree(i, -12);
+                addStreetLight(10, i);
+                addStreetLight(-10, i);
+                addTree(13.5, i);
+                addTree(-13.5, i);
             }
+        }
+
+        function addStreetLight(x, z) {
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.12, 0.16, 6.2, 8),
+                new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 })
+            );
+            pole.position.y = 3.1;
+            const bulb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.32, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            bulb.position.set(x > 0 ? -0.6 : 0.6, 6.2, 0);
+            g.add(pole, bulb);
+            g.position.set(x, 0, z);
+            scene.add(g);
         }
 
         function addTree(x, z) {
@@ -436,7 +529,6 @@
             const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
             const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
 
-            // Torso
             const torso = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.4), jacketMat);
             torso.position.y = 1.35;
             torso.castShadow = true;
@@ -446,7 +538,6 @@
             stripe.position.y = 1.35;
             player.add(stripe);
 
-            // Head & Cap
             const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), skinMat);
             head.position.y = 2.08;
             head.castShadow = true;
@@ -456,7 +547,6 @@
             cap.position.set(0, 2.32, 0);
             player.add(cap);
 
-            // Arms
             limbs.leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.78, 0.22), jacketMat);
             limbs.leftArm.position.set(-0.5, 1.35, 0);
             limbs.leftArm.castShadow = true;
@@ -464,7 +554,6 @@
             limbs.rightArm.position.x = 0.5;
             player.add(limbs.leftArm, limbs.rightArm);
 
-            // Legs
             limbs.leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.85, 0.28), pantsMat);
             limbs.leftLeg.position.set(-0.2, 0.46, 0);
             limbs.leftLeg.castShadow = true;
@@ -472,7 +561,6 @@
             limbs.rightLeg.position.x = 0.2;
             player.add(limbs.leftLeg, limbs.rightLeg);
 
-            // Shoes
             const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.42), shoeMat);
             lShoe.position.set(0, -0.4, 0.06);
             limbs.leftLeg.add(lShoe);
@@ -483,21 +571,25 @@
         }
 
         function createVehicles() {
-            // Sports Car
             const car = new THREE.Group();
             const body = new THREE.Mesh(
                 new THREE.BoxGeometry(2.3, 0.85, 4.4),
-                new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.4, roughness: 0.3 })
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.45, roughness: 0.28 })
             );
             body.position.y = 0.75;
             body.castShadow = true;
             const cabin = new THREE.Mesh(
                 new THREE.BoxGeometry(1.9, 0.72, 2.2),
-                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 })
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18 })
             );
             cabin.position.set(0, 1.48, -0.2);
             cabin.castShadow = true;
-            car.add(body, cabin);
+            const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+            const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.18, 0.1), headlightMat);
+            hlL.position.set(-0.75, 0.78, 2.22);
+            const hlR = hlL.clone();
+            hlR.position.x = 0.75;
+            car.add(body, cabin, hlL, hlR);
 
             const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 16);
             const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
@@ -511,7 +603,6 @@
             scene.add(car);
             vehicles.push({ type: 'Car', mesh: car, speed: 0, maxSpeed: 38, radius: 3.5 });
 
-            // Sports Bike
             const bike = new THREE.Group();
             const frame = new THREE.Mesh(
                 new THREE.BoxGeometry(0.55, 0.65, 2.2),
@@ -536,6 +627,101 @@
             bike.position.set(-4, 0, -2);
             scene.add(bike);
             vehicles.push({ type: 'Bike', mesh: bike, speed: 0, maxSpeed: 48, radius: 2.8 });
+        }
+
+        function createNPCs() {
+            const shirts = [0x22c55e, 0xf97316, 0xa855f7, 0x06b6d4, 0xeab308, 0xf43f5e];
+            for (let i = 0; i < 18; i++) {
+                const g = new THREE.Group();
+                const shirt = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.65, 0.85, 0.35),
+                    new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length] })
+                );
+                shirt.position.y = 1.25;
+                shirt.castShadow = true;
+                const head = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.4, 0.42, 0.4),
+                    new THREE.MeshStandardMaterial({ color: 0xd9a077 })
+                );
+                head.position.y = 1.92;
+                const legL = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.78, 0.24),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+                );
+                legL.position.set(-0.17, 0.42, 0);
+                const legR = legL.clone();
+                legR.position.x = 0.17;
+                g.add(shirt, head, legL, legR);
+
+                const side = i % 2 === 0 ? 10 : -10;
+                const z = (Math.random() - 0.5) * 160;
+                g.position.set(side, 0, z);
+                scene.add(g);
+
+                npcs.push({
+                    mesh: g,
+                    legL,
+                    legR,
+                    dir: Math.random() > 0.5 ? 1 : -1,
+                    speed: 2.2 + Math.random() * 1.4,
+                    phase: Math.random() * 6
+                });
+            }
+        }
+
+        function createTraffic() {
+            const colors = [0x38bdf8, 0xf8fafc, 0x10b981, 0xf59e0b, 0x6366f1];
+            for (let i = 0; i < 6; i++) {
+                const car = new THREE.Group();
+                const body = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.1, 0.8, 4.1),
+                    new THREE.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.35 })
+                );
+                body.position.y = 0.7;
+                body.castShadow = true;
+                const roof = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.7, 0.65, 2.0),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+                );
+                roof.position.set(0, 1.38, -0.2);
+                car.add(body, roof);
+
+                const dir = i % 2 === 0 ? 1 : -1;
+                const laneX = dir > 0 ? 4 : -4;
+                car.position.set(laneX, 0, -90 + i * 32);
+                car.rotation.y = dir > 0 ? 0 : Math.PI;
+                scene.add(car);
+
+                trafficCars.push({ mesh: car, dir, speed: 12 + Math.random() * 6 });
+            }
+        }
+
+        function createMissionBeacon() {
+            missionBeacon = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.4, 1.4, 38, 16, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+            );
+            missionRing = new THREE.Mesh(
+                new THREE.RingGeometry(2.8, 3.6, 24),
+                new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide })
+            );
+            missionRing.rotation.x = -Math.PI / 2;
+            missionRing.position.y = 0.08;
+            scene.add(missionBeacon, missionRing);
+            setMissionTarget(70, -56);
+        }
+
+        function setMissionTarget(x, z) {
+            missionTarget.set(x, 0, z);
+            missionBeacon.position.set(x, 19, z);
+            missionRing.position.set(x, 0.08, z);
+            missionTitle.textContent = `Mission #${missionIndex}: City Parcel Run`;
+        }
+
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.style.display = 'block';
+            toastTimer = 2.6;
         }
 
         function toggleVehicle() {
@@ -669,6 +855,43 @@
             camera.lookAt(v.mesh.position.x, v.mesh.position.y + 1.2, v.mesh.position.z);
         }
 
+        function updateWorldEntities(dt) {
+            for (const npc of npcs) {
+                npc.mesh.position.z += npc.dir * npc.speed * dt;
+                if (npc.mesh.position.z > 95) npc.dir = -1;
+                if (npc.mesh.position.z < -95) npc.dir = 1;
+                npc.mesh.rotation.y = npc.dir > 0 ? 0 : Math.PI;
+                npc.phase += dt * 8;
+                npc.legL.rotation.x = Math.sin(npc.phase) * 0.5;
+                npc.legR.rotation.x = -Math.sin(npc.phase) * 0.5;
+            }
+
+            for (const tc of trafficCars) {
+                tc.mesh.position.z += tc.dir * tc.speed * dt;
+                if (tc.mesh.position.z > 105) tc.mesh.position.z = -105;
+                if (tc.mesh.position.z < -105) tc.mesh.position.z = 105;
+            }
+
+            const pos = activeVehicle ? activeVehicle.mesh.position : player.position;
+            const dist = Math.hypot(pos.x - missionTarget.x, pos.z - missionTarget.z);
+            missionSub.textContent = `Distance: ${Math.round(dist)} m • Reward: ₹5,000`;
+
+            if (dist < 6.5) {
+                cash += 5000;
+                cashVal.textContent = `₹${cash.toLocaleString('en-IN')}`;
+                missionIndex++;
+                showToast('Mission Complete! +₹5,000');
+                const spots = [[-70, 56], [84, 28], [-56, -84], [28, 84], [70, -56]];
+                const next = spots[missionIndex % spots.length];
+                setMissionTarget(next[0], next[1]);
+            }
+
+            if (toastTimer > 0) {
+                toastTimer -= dt;
+                if (toastTimer <= 0) toastEl.style.display = 'none';
+            }
+        }
+
         function drawMinimap() {
             const w = minimapCanvas.width, h = minimapCanvas.height;
             mCtx.clearRect(0, 0, w, h);
@@ -676,7 +899,7 @@
             mCtx.fillRect(0, 0, w, h);
 
             const target = activeVehicle ? activeVehicle.mesh.position : player.position;
-            const scale = 0.7;
+            const scale = 0.65;
 
             mCtx.fillStyle = '#475569';
             for (const b of buildings) {
@@ -685,12 +908,20 @@
                 mCtx.fillRect(bx - (b.w * scale) / 2, bz - (b.d * scale) / 2, b.w * scale, b.d * scale);
             }
 
+            mCtx.fillStyle = '#38bdf8';
+            for (const npc of npcs) {
+                mCtx.fillRect(w / 2 + (npc.mesh.position.x - target.x) * scale - 1.5, h / 2 + (npc.mesh.position.z - target.z) * scale - 1.5, 3, 3);
+            }
+
             mCtx.fillStyle = '#facc15';
             for (const v of vehicles) {
-                const vx = w / 2 + (v.mesh.position.x - target.x) * scale;
-                const vz = h / 2 + (v.mesh.position.z - target.z) * scale;
-                mCtx.fillRect(vx - 3, vz - 3, 6, 6);
+                mCtx.fillRect(w / 2 + (v.mesh.position.x - target.x) * scale - 3, h / 2 + (v.mesh.position.z - target.z) * scale - 3, 6, 6);
             }
+
+            mCtx.fillStyle = '#4ade80';
+            mCtx.beginPath();
+            mCtx.arc(w / 2 + (missionTarget.x - target.x) * scale, h / 2 + (missionTarget.z - target.z) * scale, 5, 0, Math.PI * 2);
+            mCtx.fill();
 
             mCtx.fillStyle = '#ef4444';
             mCtx.beginPath();
@@ -704,6 +935,7 @@
             if (isPlaying) {
                 if (activeVehicle) updateVehicle(dt);
                 else updatePlayer(dt);
+                updateWorldEntities(dt);
                 drawMinimap();
             }
             renderer.render(scene, camera);
